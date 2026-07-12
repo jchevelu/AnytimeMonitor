@@ -3,8 +3,8 @@
   "upload_type": "software",
   "description": "<p>AnytimeMonitor is an adaptive controller for Mean Opinion Score (MOS) listening tests in text-to-speech evaluation. It watches a test <em>while it runs</em> and reports, for every pair of systems, whether the accumulated data already supports a verdict &mdash; separated, equivalent, or continue &mdash; and, when more data is needed, which lever (more items or more listeners) closes the pair fastest. The statistical core is an anytime-valid confidence sequence (Howard, Ramdas, McAuliffe &amp; Sekhon, 2021) on per-item paired score differences, so the analyst may inspect verdicts as often as they like and stop at any data-dependent time while keeping valid coverage. Ships with a Streamlit demo UI (preloaded examples + CSV upload). Research prototype (v0.9) accompanying the paper <em>Doing MOS&mdash;and its alternatives&mdash;well</em> (Chevelu &amp; Barbot; Computer Speech &amp; Language, Special Issue on the evaluation of speech and speech synthesis).</p>",
   "creators": [
-    {"name": "Chevelu, Jonathan", "affiliation": "Univ. Rennes, CNRS, IRISA, Expression team"},
-    {"name": "Barbot, Nelly", "affiliation": "Univ. Rennes, CNRS, IRISA, Expression team"}
+    {"name": "Chevelu, Jonathan", "affiliation": "Univ. Rennes, CNRS, IRISA, Expression team", "orcid": "0000-0003-0550-0111"},
+    {"name": "Barbot, Nelly", "affiliation": "Univ. Rennes, CNRS, IRISA, Expression team", "orcid": "0000-0003-4177-9324"}
   ],
   "license": "MIT",
   "access_right": "open",
