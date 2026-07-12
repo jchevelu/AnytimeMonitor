@@ -6,3 +6,4 @@ pandas==3.0.2
 scipy==1.17.1
 matplotlib==3.10.8
 streamlit==1.57.0
+threadpoolctl>=3.0   # cap native BLAS/OpenMP threads (avoid over-threading segfaults on constrained hosts)

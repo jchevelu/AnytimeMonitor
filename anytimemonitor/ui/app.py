@@ -45,6 +45,18 @@ from anytimemonitor.ui.state import (  # noqa: E402
     replay_history,
 )
 
+# Constrain native BLAS / OpenMP thread pools to a single thread. numpy/scipy
+# size their thread pools to the *host* core count, which on a shared /
+# constrained host (Streamlit Cloud) over-subscribes and intermittently
+# segfaults during the bootstrap. threadpoolctl applies the limit at *runtime*
+# (env vars are read too late — Streamlit imports numpy before running this
+# file). Kept module-global so it persists for the whole script run.
+try:
+    from threadpoolctl import threadpool_limits  # noqa: E402
+    _BLAS_LIMIT = threadpool_limits(limits=1)
+except Exception:  # threadpoolctl is optional; full threading if absent
+    _BLAS_LIMIT = None
+
 
 st.set_page_config(
     page_title="AnytimeMonitor — adaptive listening-test demo",
