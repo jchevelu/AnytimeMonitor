@@ -354,12 +354,7 @@ with st.sidebar:
                                 value=0.24, step=0.01)))
         else:
             guard_kwargs = dict(avci_lissys_floor_r0=0.0)
-        batch_size = st.slider(
-            "batch_size (replay granularity — smaller = finer "
-            "time-machine but slower)", 5, 200, 50, step=5)
-        avci_bootstrap_B = st.slider(
-            "bootstrap B (smaller = faster, less precise CI)",
-            20, 500, 50, step=10)
+
         import os
         # Parallelism (ProcessPool) is unsafe on shared/threaded hosts:
         # forking from Streamlit's threaded server segfaults with native
@@ -368,7 +363,9 @@ with st.sidebar:
         # Streamlit Community Cloud (applies to all users); an env var and
         # the Cloud mount-path are auto-fallbacks so the shared demo stays
         # safe even if the secret is unset. On a dedicated machine the
-        # multi-core slider is offered.
+        # multi-core slider is offered. On such shared hosts we also run a
+        # cheaper replay (coarser time-machine + smaller bootstrap) so a
+        # preset stays responsive on a single core — see MAX_FRAMES below.
         force_serial = (
             os.environ.get("ANYTIMEMONITOR_FORCE_SERIAL") == "1"
             or Path("/mount/src").is_dir()          # Streamlit Community Cloud
@@ -378,6 +375,16 @@ with st.sidebar:
                 force_serial = bool(st.secrets.get("force_serial", False))
             except Exception:
                 force_serial = False                # no secrets file (local)
+
+        batch_size = st.slider(
+            "batch_size (replay granularity — smaller = finer "
+            "time-machine but slower)", 5, 200, 50, step=5)
+        # Smaller bootstrap on shared hosts (wider CIs, ~2.5x faster);
+        # full precision on a dedicated machine.
+        avci_bootstrap_B = st.slider(
+            "bootstrap B (smaller = faster, less precise CI)",
+            20, 500, 20 if force_serial else 50, step=10)
+
         if force_serial:
             n_workers = 1
         else:
@@ -572,11 +579,24 @@ shuffle_seed = (42
                     "EH1-like simulated, K=2 Latin-square partial")
                 else None)
 
+# On shared / single-core hosts, coarsen the time-machine to at most
+# MAX_FRAMES steps (adaptive to dataset size) so a preset stays responsive;
+# the batch_size slider still applies verbatim on a dedicated machine.
+MAX_FRAMES = 20
+eff_batch = int(batch_size)
+if force_serial:
+    eff_batch = max(eff_batch, -(-len(df) // MAX_FRAMES))   # ceil ⇒ ≤ MAX_FRAMES
+    st.warning(
+        "⏳ **Sequential mode (shared host).** A preset can take up to ~1 min "
+        "to compute, and the time-machine is coarser (≤ 20 steps, smaller "
+        "bootstrap). For full speed, precision and granularity, run it "
+        "locally on a multi-core machine: `pip install anytimemonitor[ui]`.")
+
 with st.spinner("Replaying ratings stream…"):
     history = _cached_replay(
         _df_to_bytes(df),
         controller_kwargs,
-        int(batch_size),
+        eff_batch,
         -1 if shuffle_seed is None else int(shuffle_seed),
         n_workers=int(n_workers),
     )

@@ -35,7 +35,7 @@ Full detail + the mapping rationale are in `make_sample_csvs.py`.
 Regenerate with:
 
 ```bash
-.../envs/claude-tools/bin/python anytimemonitor/sample_uploads/make_sample_csvs.py
+python anytimemonitor/sample_uploads/make_sample_csvs.py
 ```
 
 ## Driving the demo

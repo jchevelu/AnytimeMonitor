@@ -8,9 +8,10 @@ timestep.
 
 ## Run
 
-From the project root, with the `claude-tools` env active:
+Install the UI dependencies and launch Streamlit from the repository root:
 
 ```bash
+pip install "anytimemonitor[ui]"    # or: pip install -r anytimemonitor/requirements.txt
 streamlit run anytimemonitor/ui/app.py
 ```
 
