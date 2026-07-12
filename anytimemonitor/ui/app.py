@@ -362,10 +362,15 @@ with st.sidebar:
             20, 500, 50, step=10)
         import os
         max_cores = max(2, (os.cpu_count() or 4))
+        # Default to sequential: forking a ProcessPool from Streamlit's
+        # threaded server segfaults with native libs (numpy/scipy) on
+        # shared/cloud hosts. Parallelism is an opt-in speedup for a
+        # dedicated multi-core machine only.
         n_workers = st.slider(
-            "n_workers (parallel pairs ; 1 = sequential, "
-            f"max {max_cores})", 1, max_cores,
-            min(8, max_cores), step=1)
+            "n_workers (parallel pairs ; 1 = sequential — keep at 1 on "
+            "shared / cloud servers ; raise only on a dedicated multi-core "
+            f"machine, max {max_cores})", 1, max_cores,
+            1, step=1)
 
 
 # ---------------------------------------------------------------------------
