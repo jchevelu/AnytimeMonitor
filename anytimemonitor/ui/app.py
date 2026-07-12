@@ -361,16 +361,32 @@ with st.sidebar:
             "bootstrap B (smaller = faster, less precise CI)",
             20, 500, 50, step=10)
         import os
-        max_cores = max(2, (os.cpu_count() or 4))
-        # Default to sequential: forking a ProcessPool from Streamlit's
-        # threaded server segfaults with native libs (numpy/scipy) on
-        # shared/cloud hosts. Parallelism is an opt-in speedup for a
-        # dedicated multi-core machine only.
-        n_workers = st.slider(
-            "n_workers (parallel pairs ; 1 = sequential — keep at 1 on "
-            "shared / cloud servers ; raise only on a dedicated multi-core "
-            f"machine, max {max_cores})", 1, max_cores,
-            1, step=1)
+        # Parallelism (ProcessPool) is unsafe on shared/threaded hosts:
+        # forking from Streamlit's threaded server segfaults with native
+        # libs (numpy/scipy). Force sequential + hide the control there.
+        # Primary switch = a `force_serial` secret the app owner sets on
+        # Streamlit Community Cloud (applies to all users); an env var and
+        # the Cloud mount-path are auto-fallbacks so the shared demo stays
+        # safe even if the secret is unset. On a dedicated machine the
+        # multi-core slider is offered.
+        force_serial = (
+            os.environ.get("ANYTIMEMONITOR_FORCE_SERIAL") == "1"
+            or Path("/mount/src").is_dir()          # Streamlit Community Cloud
+        )
+        if not force_serial:
+            try:
+                force_serial = bool(st.secrets.get("force_serial", False))
+            except Exception:
+                force_serial = False                # no secrets file (local)
+        if force_serial:
+            n_workers = 1
+        else:
+            max_cores = max(2, (os.cpu_count() or 4))
+            n_workers = st.slider(
+                "n_workers (parallel pairs ; 1 = sequential, "
+                f"max {max_cores}). Raise for a speed-up on a dedicated "
+                "multi-core machine.", 1, max_cores,
+                min(8, max_cores), step=1)
 
 
 # ---------------------------------------------------------------------------
