@@ -1,0 +1,16 @@
+# CI for the AnytimeMonitor tool repo: install the package and run the
+# smoke test suite (anytimemonitor/tests/). Kept intentionally minimal —
+# this is a research prototype, not a production service.
+stages:
+  - test
+
+pytest:
+  stage: test
+  image: python:3.11-slim
+  script:
+    - python -m pip install --upgrade pip
+    - pip install ".[test]"
+    - pytest -q anytimemonitor/tests
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

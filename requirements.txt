@@ -1,0 +1,8 @@
+# Pinned environment for the AnytimeMonitor demo (Streamlit deployment).
+# Library consumers: prefer `pip install anytimemonitor` (loose pins in
+# pyproject.toml); this file freezes the demo's tested stack.
+numpy==2.4.4
+pandas==3.0.2
+scipy==1.17.1
+matplotlib==3.10.8
+streamlit==1.57.0
