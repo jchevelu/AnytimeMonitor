@@ -599,10 +599,13 @@ eff_batch = int(batch_size)
 if force_serial:
     eff_batch = max(eff_batch, -(-len(df) // MAX_FRAMES))   # ceil ⇒ ≤ MAX_FRAMES
     st.warning(
-        "⏳ **Sequential mode (shared host).** A preset can take up to ~1 min "
-        "to compute, and the time-machine is coarser (≤ 20 steps, smaller "
-        "bootstrap). For full speed, precision and granularity, run it "
-        "locally on a multi-core machine: `pip install anytimemonitor[ui]`.")
+        "⏳ **Sequential mode (shared host).** A preset can take ~1 min and the "
+        "time-machine is coarser (≤ 20 steps, smaller bootstrap). For full "
+        "speed, precision and granularity, run it locally on a multi-core "
+        "machine: clone [the GitLab repo]"
+        "(https://gitlab.inria.fr/expression/tools/anytimemonitor) and "
+        "`streamlit run anytimemonitor/ui/app.py` "
+        "(or `pip install anytimemonitor[ui]` for the library).")
 
 with st.spinner("Replaying ratings stream…"):
     history = _cached_replay(
@@ -1375,9 +1378,11 @@ with col_advice:
 
 st.markdown("---")
 st.caption(
-    "Built on `anytimemonitor` V2.5 (cold-start prior, "
-    "Bayesian Half-Cauchy σ²_int, listener-cluster bootstrap CI on "
-    "σ̂²_lisSys, WAIT gate). Code: "
-    "[`anytimemonitor/`](../). Paper §8 "
-    "(*Doing MOS — and its alternatives — well*, CSL SI 31 July 2026)."
+    "Built on the `anytimemonitor` package (v0.9.0): anytime-valid "
+    "confidence sequences, per-pair verdicts, two-lever "
+    "(items / listeners) budget advice. Code: "
+    "[gitlab.inria.fr/expression/tools/anytimemonitor]"
+    "(https://gitlab.inria.fr/expression/tools/anytimemonitor). "
+    "Accompanies *Doing MOS — and its alternatives — well* "
+    "(Chevelu & Barbot, Computer Speech &amp; Language SI)."
 )
