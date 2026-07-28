@@ -14,12 +14,29 @@ authors = [
   { name = "Nelly Barbot" },
 ]
 keywords = ["speech-synthesis", "MOS", "listening-test", "anytime-valid", "confidence-sequence", "evaluation"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Scientific/Engineering",
+  "Topic :: Multimedia :: Sound/Audio :: Speech",
+]
 dependencies = [
   "numpy>=1.26",
   "pandas>=2.1",
   "scipy>=1.11",
   "matplotlib>=3.8",
 ]
+
+[project.urls]
+Homepage = "https://expression.gitlabpages.inria.fr/replication/2026-doing-mos-well/"
+Source = "https://github.com/jchevelu/AnytimeMonitor"
+Repository = "https://gitlab.inria.fr/expression/tools/anytimemonitor"
+Archive = "https://doi.org/10.5281/zenodo.21326813"
 
 [project.optional-dependencies]
 ui = ["streamlit>=1.50"]
