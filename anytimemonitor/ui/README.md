@@ -85,8 +85,10 @@ The main panel, top to bottom:
    needs-attention first, resolved last. Click the leftmost ◯
    to focus a row. The `+items` and `+listeners` columns share a
    symmetric sentinel set : positive integer (move count),
-   `pool-bound` / `items-bound` (single-lever floor exceeds
-   target), `WAIT` (estimator not ready), or `—` (n/a).
+   `pool-bound` (the listener floor alone
+   exceeds the target, so items cannot close the pair) /
+   `items-bound` (the item term alone exceeds it, so listeners
+   cannot), `WAIT` (estimator not ready), or `—` (n/a).
 6. **4-panel figure** (Ψ_eff / |δ̂| / +items needed / verdict
    counts vs t). Purple dotted lines show δ_equiv/2 (on Ψ_eff)
    and δ_equiv (on |δ̂|). The +items panel shows three series :

@@ -110,8 +110,10 @@ data, where ratings are clustered by listener as well as by item:
 - **Bivariate cluster bootstrap SE.** Resampling *items* gives the
   i.i.d.-part SE that the anytime boundary multiplies; resampling
   *listeners* gives the listener-pool floor ("plancher") — the
-  precision ceiling that no amount of extra items can break, added in
-  quadrature. When the data is too sparse to bootstrap, the
+  precision ceiling that no amount of extra items can break. The two
+  enter the half-width as a sum of squares, the item side under the
+  anytime multiplier at level α₁ and the floor under its own critical
+  value z_{1−α₂/2}, with α₁ + α₂ = α. When the data is too sparse to bootstrap, the
   controller falls back to the confidence sequence's internal running
   variance proxy.
 - **Variance decomposition layer.** Method-of-moments estimates of
@@ -122,9 +124,12 @@ data, where ratings are clustered by listener as well as by item:
   prediction: +N items shrinks the interaction term, +L listeners
   lowers the floor.
 
-The price of anytime validity is a modestly wider interval than a
-fixed-n test (a √log log factor), and deliberate conservatism early
-on: below `avci_t_min_ebernstein` items the variance proxy falls back
+The price of anytime validity is a wider interval than a fixed-n
+test: the item side carries the sequence's √(log t) multiplier and the
+floor carries a quantile rather than a single standard deviation. The
+gap is modest once the floor dominates and several-fold at small item
+counts, where the multiplier is at its largest. On top of that comes
+deliberate conservatism early on: below `avci_t_min_ebernstein` items the variance proxy falls back
 to the worst-case Hoeffding bound, so the first batches produce wide
 intervals. The controller is therefore most useful from a few dozen
 rated items per system onward.
@@ -132,7 +137,8 @@ rated items per system onward.
 The internal architecture is documented in
 [`Architecture.md`](Architecture.md) (and
 [`ui/Architecture.md`](ui/Architecture.md) for the demo UI); the deeper design
-notes for the confidence sequence are in [`AVCI_PLAN.md`](AVCI_PLAN.md).
+notes for the confidence sequence are in `AVCI_PLAN.md` (development
+repository only, not shipped in the public snapshot).
 
 ## Key parameters
 
@@ -198,9 +204,7 @@ anytimemonitor/
 ├── ui/                   ← Streamlit demo (app.py; see ui/README.md + ui/Architecture.md)
 ├── sample_uploads/       ← synthetic example CSVs for the UI
 ├── Architecture.md       ← internal architecture (controller + statistics)
-├── AVCI_PLAN.md          ← deeper design notes for the confidence sequence
-├── TODO.md               ← development roadmap
-├── archive/              ← retired code, notes and frozen runs
+├── CHANGELOG.md          ← what changed between versions, and what it moves
 ├── LICENSE               ← MIT
 └── requirements.txt      ← pinned development stack
 ```
@@ -225,6 +229,18 @@ reproduction code.
 - A full-scale validation campaign (multi-seed, multi-corpus
   false-positive and power sweeps) is planned alongside the companion
   paper; the numbers shipped here come from smaller smoke-scale runs.
+- **Known bias in the per-system `σ²_int` estimate.** `variance.py`'s
+  per-system path under-estimates `σ²_int`, by 25–100 % in Monte-Carlo
+  checks: the column centring removes system *i*'s own share of the item
+  means (a `1−1/S` shrinkage) and the subtracted `σ̂²_eval/K̄` then
+  over-corrects. A per-system EMS re-derivation is pending; the fix is
+  `v·S/(S−1) − σ̂²_eval/K̄`. **Where it bites:** the estimate is exposed on
+  the public API and feeds the demo presets. It does *not* reach the
+  controller's stopping decisions at the default settings — those use the
+  per-pair bootstrap, and the only in-controller consumer is the cold-start
+  prior, unreachable at the default — nor any number in the companion
+  paper. Treat `estimate_components(..., per_system=True)` output as
+  indicative until the re-derivation lands.
 
 ## License
 

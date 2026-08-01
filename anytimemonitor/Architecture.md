@@ -3,7 +3,7 @@
 This document describes **how the package works inside**, for maintainers and
 contributors. The [`README`](README.md) covers *usage* (install, API, knobs);
 this file covers *design and control flow*. The statistical rationale for the
-confidence sequence is in [`AVCI_PLAN.md`](AVCI_PLAN.md); the derivation of the
+confidence sequence is in `AVCI_PLAN.md` (development repository only, not shipped in the public snapshot); the derivation of the
 variance model lives in the companion paper.
 
 > **Notation.** This document and the companion paper write the listener×system
@@ -39,7 +39,7 @@ what closes it?" — flows down through three layers:
         ▼
   ┌───────────────┐   avci.py
   │  AnytimeCI     │   Howard-2021 anytime-valid CI on the per-item diff mean,
-  │  (the statistic)│  with a listener-pool floor added in quadrature
+  │  (the statistic)│  plus a listener-pool floor at its own quantile
   └───────────────┘   → verdict on the current interval
 ```
 
@@ -98,8 +98,8 @@ pair** (nothing is precomputed across pairs):
    extra **items** that would drop `Ψ_eff` below target; the headline
    `n_more_items` is the **closer reachable terminal**, recorded in
    `predicted_terminal`. `n_more_listeners` is `−1` (items-bound) when the iid
-   part alone already clears the target, else the listener count that lowers the
-   floor enough.
+   part alone already *exceeds* the target — no pool size can then close the
+   pair — else the listener count that lowers the floor enough.
 9. **Revise the caps.** A cap only *sticks* when **both** levers are exhausted:
    a `LISTENER_LIMIT` reverts to `CONTINUE` if more items could still close the
    pair, and symmetrically for `CORPUS_LIMIT`. A cap signals "no more data
@@ -113,8 +113,10 @@ pair** (nothing is precomputed across pairs):
 - **`d_j` stream** — per-item paired differences, i.i.d. across items
   *conditional on the fixed listener pool*; the confidence sequence's input.
 - **`Ψ_eff`** (`psi_half_width`) — the effective anytime-valid half-width,
-  `√(Ψ_iid² + plancher²)`: an item-side term that shrinks with `t` and carries
-  the peeking penalty, plus a listener-pool floor that does not.
+  `√(Ψ_iid(α₁)² + (z_{1−α₂/2}·plancher)²)` with `α₁ + α₂ = α`: an item-side term
+  that shrinks with `t` and carries the peeking penalty, plus a listener-pool
+  floor that does not shrink and is covered by its own critical value. The two
+  shares are split evenly by default (`floor_alpha_frac = 0.5`).
 - **`plancher`** — the `N`-invariant precision ceiling from a finite listener
   pool; adding items cannot break it, only adding listeners can.
 - **`Decision`** — the per-pair result: `verdict`, `diff_mean` (`δ̂`), CI
@@ -156,12 +158,20 @@ bivariate cluster bootstrap:
   `1/N` part; it carries the anytime peeking-penalty multiplier because it
   shrinks as data accrues.
 - **`SE_pool` (the plancher)** — from resampling **listeners** with the items
-  fixed. This is constant in `N`; it is added **un-penalised**, because it is
-  not a quantity that peeking can inflate.
+  fixed. This is constant in `N`, so it escapes the *peeking* penalty: no
+  amount of looking inflates a deviation that is drawn once. It does not
+  escape a *quantile*. The pool contributes one realised deviation, and it
+  enters `Ψ_eff` at `z_{1−α₂/2}` — the union bound over "the sequence covers
+  at every look" and "the pool deviation is covered" returns the level `α`.
+  Setting `floor_alpha_frac = 0` reproduces the un-quantiled boundary shipped
+  up to V2.7, whose asymptotic coverage of the persistent component is one
+  standard deviation, not `1 − α`.
 
 This matters for reasoning about coverage: the interval plateaus at the floor,
-not at 0, so a pair whose floor already exceeds its target is **items-bound**
-(more items cannot help) — the two-lever diagnostic the tool exists to surface.
+not at 0, so a pair whose floor already exceeds its target is **pool-bound**
+(no number of items can help; only recruiting lowers the floor) — the
+two-lever diagnostic the tool exists to surface. The mirror case, a floor
+already below the target, is **items-bound**.
 
 ## The listener-pool floor and its a-priori guard
 
@@ -174,9 +184,10 @@ never tuned to data, taken as a `max` with the data-driven arms:
 - `σ²₀ = r₀ · σ²_eval_global` (the **global** `σ²_eval`, pooling every rating, so
   it cannot itself collapse on an unlucky pool); `r₀` defaults to `0.36`, the
   frontier of the measured listener-variance band.
-- A validity **margin** (`×1.5` on the variance, `≈ ×1.22` on the floor) turns
-  the guard into a quantile of the pool draw rather than a single standard
-  deviation.
+- A validity **margin** (`×1.5` on the variance, `≈ ×1.22` on the floor)
+  absorbs the pair's few listeners under-estimating `σ²_lisSys`. It is not
+  what turns the floor into a quantile of the pool draw — that is
+  `z_{1−α₂/2}` in `Ψ_eff` above, and the two are independent guards.
 - An explicit absolute `σ²₀` override skips the margin (expert path). Exactly one
   of `avci_lissys_floor_r0` / `avci_lissys_floor_sigma2` may be set.
 

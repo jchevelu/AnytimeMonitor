@@ -55,13 +55,15 @@ VERDICT = Literal["STOP_SEP", "STOP_EQUIV", "CONTINUE"]
 
 
 def eta_from_n_planned(n_planned: int) -> float:
-    """Howard's a-priori tightness rule: η = 1/√(N_planned).
+    """Our a-priori tightness rule: η = 1/√(N_planned).
 
-    ``N_planned`` is the PLANNED item budget; the boundary is tightest near
-    t ≈ 1/η² = N_planned items. η is fixed a priori from the plan and is
-    never tuned to the observed data (it sets efficiency, not validity).
-    Single source of truth for this formula — used by the controller and
-    the UI so neither re-implements it.
+    ``N_planned`` is the PLANNED item budget. The rule is ours, not
+    Howard's: they leave η free and place the boundary's optimum at
+    t ≈ 8.21·η⁻² (Proposition 3, p. 12), so this setting is a scale
+    choice, not their tightness point. η is fixed a priori from the plan
+    and never tuned to the observed data (it sets efficiency, not
+    validity). Single source of truth for this formula — used by the
+    controller and the UI so neither re-implements it.
     """
     if n_planned < 1:
         raise ValueError("n_planned must be >= 1")
@@ -85,13 +87,12 @@ class AnytimeCI:
     # Range of the *observation* d_j (per-item paired diff). For MOS
     # ∈ [1, 5] this is (-4, 4). Override for other rating scales.
     d_bounds: tuple[float, float] = (-4.0, 4.0)
-    # Howard 2021 line-crossing shape parameter. Boundary is tightest near
-    # t ≈ 1/η²; set it a priori from the PLANNED item budget as
-    # η = 1/√(N_planned) (never tune it to the data — efficiency, not
-    # validity). Default 0.07 ≈ 1/√200 from the §7 survey median budget
-    # (~400 ratings/system at K=2 ⇒ N_planned ≈ 200); PROVISIONAL until
-    # that survey table is validated.
-    eta: float = 0.07
+    # Howard 2021 line-crossing shape parameter. Set it a priori from the
+    # PLANNED item budget as η = 1/√(N_planned) (never tune it to the data
+    # — efficiency, not validity; see ``eta_from_n_planned``). Default
+    # ≈ 1/√240 from the census-median design (480 ratings/system at K=2
+    # ⇒ N_planned = 240), the same budget the controller defaults to.
+    eta: float = 0.0645497224367903
     # Below this t, ``ebernstein`` proxy falls back to Hoeffding to avoid
     # exploding bounds when σ̂² is undefined / very noisy.
     t_min_ebernstein: int = 10
@@ -116,6 +117,14 @@ class AnytimeCI:
     # **Only used when `sigma2_ga_estimate` is None** (no data-driven
     # estimate available, e.g. warm-up).
     gamma_alpha_factor: float = 1.0
+    # Share of alpha budgeted to the persistent pool component (alpha_2);
+    # the sequence gets alpha_1 = alpha * (1 - floor_alpha_frac). The two
+    # are combined by a union bound, so the pair covers at level alpha.
+    # Set to 0.0 to recover the pre-2026-07-31 behaviour, where the
+    # plancher entered at weight 1 with no critical value (kept only to
+    # reproduce the published V2.7 figures; it under-covers, see
+    # ``half_width``).
+    floor_alpha_frac: float = 0.5
     # Optional data-driven estimate of σ²_(γα). When set (typically by
     # the controller from the per-(listener, item) d_ℓj matrix via
     # MS_across − MS_within/k_ℓ_mean), the plancher uses it directly:
@@ -199,11 +208,25 @@ class AnytimeCI:
             return float("inf")
         t = self._n
         eta2_t = (self.eta ** 2) * t
-        log_term = float(np.log(np.sqrt(eta2_t + 1.0) / self.alpha))
+        log_term = float(np.log(np.sqrt(eta2_t + 1.0) / self._alpha_seq()))
         if log_term <= 0:
             return float("inf")
         rad = 2.0 * (eta2_t + 1.0) / (t * eta2_t) * log_term
         return float(np.sqrt(sigma2) * np.sqrt(rad))
+
+    def _alpha_seq(self) -> float:
+        """alpha_1: the share of alpha spent on the sequence itself."""
+        return self.alpha * (1.0 - self.floor_alpha_frac)
+
+    def _floor_z(self) -> float:
+        """z_{1-alpha_2/2}: critical value applied to the persistent
+        pool component. Returns 1.0 when floor_alpha_frac is 0, which
+        reproduces the pre-2026-07-31 (under-covering) boundary."""
+        if self.floor_alpha_frac <= 0.0:
+            return 1.0
+        from scipy.stats import norm
+        alpha2 = self.alpha * self.floor_alpha_frac
+        return float(norm.ppf(1.0 - alpha2 / 2.0))
 
     def plancher(self) -> float:
         """Listener-pool floor √(2·σ²_(γα)/L_pool).
@@ -241,7 +264,7 @@ class AnytimeCI:
             return float("inf")
         t = self._n
         eta2_t = (self.eta ** 2) * t
-        log_term = float(np.log(np.sqrt(eta2_t + 1.0) / self.alpha))
+        log_term = float(np.log(np.sqrt(eta2_t + 1.0) / self._alpha_seq()))
         if log_term <= 0:
             return float("inf")
         return float(np.sqrt(2.0 * (eta2_t + 1.0) / eta2_t * log_term))
@@ -249,11 +272,30 @@ class AnytimeCI:
     def half_width(self) -> float:
         """Effective half-width.
 
-        Ψ_eff = √( Ψ_iid²  +  plancher² )
+        Ψ_eff = √( Ψ_iid²  +  (z_{1-α₂/2} · plancher)² )
 
-        where the iid term gets the AVCI peeking-penalty multiplier and
-        the plancher does not (it is constant in t). Each component can
-        come from either MoM-Welford or a bootstrap override:
+        The two components are budgeted separately, α = α₁ + α₂ (union
+        bound), because they fail in different ways:
+
+        - the iid term is a *sequence* and carries the Howard peeking
+          multiplier at level α₁;
+        - the plancher is a *persistent* deviation of the realised pool.
+          It is constant in t, so it takes no peeking penalty — but being
+          constant does not make it free: covering it at all still costs a
+          critical value. Scaling it by z_{1-α₂/2} is what buys that.
+
+        Before 2026-07-31 the plancher entered at weight 1, i.e. at one
+        standard deviation with no critical value at all. As t grows the
+        iid term vanishes and Ψ_eff → plancher, so the interval converged
+        to ±1 SD of the persistent component: an asymptotic coverage near
+        68% (≈78% with the shipped ×1.5 variance margin) rather than
+        1-α, and a false-stop rate that *grows* with t — precisely in the
+        regime where the tool's own "+items" advice says to keep going.
+        Measured under H₀ with the prior at its true value: 6% of streams
+        stopped falsely by t=240, 16% by t=500, 26% by t=2000.
+
+        Each component can come from either MoM-Welford or a bootstrap
+        override:
 
         - ``se_iid_override`` set ⇒ ``Ψ_iid = se_iid · multiplier(t)``.
           Otherwise ``Ψ_iid = Ψ_Howard(σ̂²_proxy_Welford, t)``.
@@ -278,6 +320,7 @@ class AnytimeCI:
         else:
             plancher = self.plancher()
 
+        plancher = plancher * self._floor_z()
         return float(np.sqrt(psi_iid * psi_iid + plancher * plancher))
 
     def interval(self) -> tuple[float, float]:

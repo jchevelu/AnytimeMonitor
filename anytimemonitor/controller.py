@@ -8,8 +8,9 @@ rate.
 
 History: the V1 stop rule (method-of-moments + analytic MDE, CV-based
 calibration gate) was removed 2026-06-12; the last state with V1 intact
-is git tag ``am-v2.6-pre-cleanup``. V2.2–V2.6 development history lives
-in TODO.md.
+is git tag ``am-v2.6-pre-cleanup``. Release-level changes are in
+CHANGELOG.md; the fine-grained V2.2–V2.6 development log stays in the
+development repository.
 """
 from __future__ import annotations
 
@@ -30,7 +31,8 @@ AvciProxy = Literal["hoeffding", "ebernstein"]
 def _avci_n_more_items_for_target(t_current: int, sigma2_proxy: float,
                                   alpha: float, eta: float,
                                   plancher: float, target: float,
-                                  max_search: int = 5000) -> int:
+                                  max_search: int = 5000,
+                                  floor_z: float = 1.0) -> int:
     """Smallest n_more such that Ψ_eff(t_current + n_more) ≤ target.
 
     Assumes σ²_proxy and the plancher stay constant as items are added
@@ -45,6 +47,9 @@ def _avci_n_more_items_for_target(t_current: int, sigma2_proxy: float,
     """
     if target <= 0 or sigma2_proxy <= 0 or eta <= 0 or alpha <= 0:
         return -1
+    # The floor carries its own critical value (alpha-split, cf.
+    # AnytimeCI.half_width); ``alpha`` here is the sequence share alpha_1.
+    plancher = floor_z * plancher
     target_h_sq = target * target - plancher * plancher
     if target_h_sq <= 0:
         # plancher-bound: pool is the bottleneck, not items.
@@ -78,7 +83,8 @@ def _avci_n_more_items_for_target_boot(N_current: int,
                                        se_pool_boot: float,
                                        alpha: float, eta: float,
                                        target: float,
-                                       max_search: int = 5000) -> int:
+                                       max_search: int = 5000,
+                                       floor_z: float = 1.0) -> int:
     """Bootstrap-decomposed projection of n_more_items.
 
     Uses the same §4.5 structure as ``_avci_n_more_items_for_target``
@@ -99,6 +105,9 @@ def _avci_n_more_items_for_target_boot(N_current: int,
     """
     if target <= 0 or se_iid_boot <= 0 or eta <= 0 or alpha <= 0:
         return -1
+    # Same alpha-split as the boundary: the pool component is scaled by
+    # its critical value, ``alpha`` is the sequence share alpha_1.
+    se_pool_boot = floor_z * se_pool_boot
     if se_pool_boot >= target:
         # Pool-bound : even N=∞ keeps Ψ_eff ≥ SE_pool > target.
         return -1
@@ -242,9 +251,14 @@ DEFAULT_LISSYS_FLOOR_MARGIN = 1.5
 class AnytimeMonitor:
     """Stateful adaptive controller. Ratings accumulate across calls."""
 
-    mde_threshold: float                # in MOS units. Acts as δ_sep
-                                        # (minimum effect-of-interest);
-                                        # SEP fires when |δ̂|−Ψ ≥ mde_threshold.
+    mde_threshold: float                # in MOS units. Despite the name it
+                                        # does NOT gate STOP_SEP: the
+                                        # controller calls AnytimeCI.verdict
+                                        # with effect_size_guard off, so SEP
+                                        # is the classical 0 ∉ CI_t and the
+                                        # +items target is |δ̂| (~:1098).
+                                        # Its only live role is as the
+                                        # fallback δ_equiv below.
     # δ_equiv: equivalence margin (maximum tolerated effect). Defaults
     # to mde_threshold for backwards-compat (= the single-MDE TOST
     # setup), but can be set independently to create an indifference
@@ -277,6 +291,11 @@ class AnytimeMonitor:
     # the cap (unbounded recruitment).
     l_max_listeners: Optional[int] = None
     # AVCI configuration
+    # Share of alpha budgeted to the persistent pool component; the
+    # sequence gets alpha_1 = alpha*(1-frac) and the floor is scaled by
+    # z_{1-alpha_2/2}. See AnytimeCI.half_width. 0.0 = pre-2026-07-31
+    # boundary (floor at weight 1, under-covers).
+    avci_floor_alpha_frac: float = 0.5
     avci_proxy: AvciProxy = "ebernstein"
     avci_d_bounds: tuple[float, float] = (-4.0, 4.0)
     # η fixes where the AVCI boundary is tightest. Set it ONE of two ways,
@@ -317,8 +336,9 @@ class AnytimeMonitor:
     avci_lissys_floor_sigma2: Optional[float] = None
     # SE for the AVCI band: bivariate cluster bootstrap of δ̂ —
     # decomposed into SE_iid (item resample, gets the peeking-penalty
-    # multiplier) and SE_pool (listener resample, added in quadrature
-    # as the plancher). Captures the listener correlation and the
+    # multiplier) and SE_pool (listener resample, entering in quadrature
+    # as the plancher, at its own quantile z_{1−α₂/2} rather than at
+    # weight 1). Captures the listener correlation and the
     # post-clip empirical distribution; falls back to the AnytimeCI
     # internal Welford proxy + σ̂²_lisSys plancher when the resample
     # is too sparse. Cf. the companion paper §3 (SE decomposition).
@@ -687,10 +707,10 @@ class AnytimeMonitor:
 
         Marginal AVCI band:
 
-            Ψ_eff = √( (SE_iid_boot · multiplier(t, α, η))²
-                       +  SE_pool_boot² )
+            Ψ_eff = √( (SE_iid_boot · multiplier(t, α₁, η))²
+                       +  (z_{1−α₂/2} · SE_pool_boot)² )
 
-        Mirrors the analytical ``√(Ψ_Howard² + plancher²)`` but with
+        Mirrors the analytical ``√(Ψ_Howard(α₁)² + (z·plancher)²)`` but with
         empirical bootstrap components (capturing clipping and any
         non-Gaussian residual). Returns ``(None, None)`` if too sparse.
 
@@ -1007,6 +1027,7 @@ class AnytimeMonitor:
             ebernstein_floor_frac=self.avci_ebernstein_floor_frac,
             L_pool=L_pool_pair,
             gamma_alpha_factor=self.avci_gamma_alpha_factor,
+            floor_alpha_frac=self.avci_floor_alpha_frac,
             sigma2_ga_estimate=sigma2_ga_est,
             se_iid_override=se_iid_boot,
             plancher_override=plancher_blended,
@@ -1094,12 +1115,13 @@ class AnytimeMonitor:
                            if plancher_blended is not None else 0.0)
                 return _avci_n_more_items_for_target_boot(
                     ci.n, se_iid_boot, pool_se,
-                    self.alpha, self.avci_eta, target)
-            if plancher > target:
+                    ci._alpha_seq(), self.avci_eta, target,
+                    floor_z=ci._floor_z())
+            if ci._floor_z() * plancher > target:
                 return -1
             return _avci_n_more_items_for_target(
-                ci.n, sigma2_proxy, self.alpha, self.avci_eta,
-                plancher, target)
+                ci.n, sigma2_proxy, ci._alpha_seq(), self.avci_eta,
+                plancher, target, floor_z=ci._floor_z())
 
         n_more_sep = _n_more_for(target_sep)
         n_more_equiv = _n_more_for(target_equiv)
@@ -1141,7 +1163,13 @@ class AnytimeMonitor:
         # we must add items first. Previously the decision ignored
         # the iid contribution and returned a misleadingly small
         # n_more_listeners (e.g. +39 in a clearly items_bound regime).
-        psi_iid_sq = max(0.0, float(psi) ** 2 - float(plancher) ** 2)
+        # The floor enters Ψ_eff at its critical value z_{1−α₂/2}, not at
+        # weight 1, so it is (fz·plancher)² that must be subtracted off and
+        # (fz·plancher)² that a recruitment has to bring under the residual.
+        # Using the raw plancher here over-states Ψ_iid and mislabels pairs
+        # as items_bound.
+        fz = ci._floor_z()
+        psi_iid_sq = max(0.0, float(psi) ** 2 - (fz * float(plancher)) ** 2)
         n_more_listeners: int
         if target_v2 <= 0:
             n_more_listeners = -1
@@ -1154,21 +1182,20 @@ class AnytimeMonitor:
             # the AVCI band itself uses for Ψ_eff. L_pool_pair =
             # current per-pair distinct listener count (auto-deduced).
             residual = target_v2 ** 2 - psi_iid_sq
-            if plancher_blended ** 2 <= residual:
+            floor_sq = (fz * plancher_blended) ** 2
+            if floor_sq <= residual:
                 n_more_listeners = 0
             else:
-                L_needed = int(np.ceil(
-                    plancher_blended ** 2 * L_pool_pair / residual
-                ))
+                L_needed = int(np.ceil(floor_sq * L_pool_pair / residual))
                 n_more_listeners = max(0, L_needed - L_pool_pair)
         elif sigma2_proxy <= 0:
             n_more_listeners = -1
-        elif plancher ** 2 <= target_v2 ** 2 - psi_iid_sq:
+        elif (fz * plancher) ** 2 <= target_v2 ** 2 - psi_iid_sq:
             n_more_listeners = 0
         else:
             residual = target_v2 ** 2 - psi_iid_sq
             L_needed = int(np.ceil(
-                2.0 * self.avci_gamma_alpha_factor * sigma2_proxy
+                fz ** 2 * 2.0 * self.avci_gamma_alpha_factor * sigma2_proxy
                 / residual
             ))
             n_more_listeners = max(0, L_needed - L_pool_pair)
@@ -1352,7 +1379,15 @@ class AnytimeMonitor:
         # 3) AVCI multiplier as a function of N_new (used both for the
         # items-only dichotomy and the iterative blend).
         eta = self.avci_eta
-        alpha = self.alpha
+        # alpha-split, same geometry as the boundary: the sequence keeps
+        # alpha_1, the pool component is scaled by z_{1-alpha_2/2}.
+        _frac = self.avci_floor_alpha_frac
+        alpha = self.alpha * (1.0 - _frac)
+        if _frac > 0.0:
+            from scipy.stats import norm
+            floor_z = float(norm.ppf(1.0 - self.alpha * _frac / 2.0))
+        else:
+            floor_z = 1.0
 
         def _mult_sq(N: int) -> float:
             """Square of the AVCI peeking-penalty multiplier at item count N."""
@@ -1362,14 +1397,15 @@ class AnytimeMonitor:
                 return float("inf")
             return 2.0 * (eta2_t + 1.0) / eta2_t * float(log_term)
 
-        B = (se_pool ** 2) * L_now    # 1/L-budget — N-invariant
+        B = ((floor_z * se_pool) ** 2) * L_now  # 1/L-budget — N-invariant
         V = target_v2 ** 2
 
         # 4) Items-only frontier (L = L_now). Reuse the existing
         # dichotomy: it correctly adapts mult(N_new) at each candidate.
         items_only: dict
         delta_N_io = _avci_n_more_items_for_target_boot(
-            N_now, se_iid, se_pool, alpha, eta, target_v2)
+            N_now, se_iid, se_pool, alpha, eta, target_v2,
+            floor_z=floor_z)
         if delta_N_io == -1:
             items_only = {"delta_N": -1, "delta_L": 0,
                           "cost": float("inf"), "status": "pool_bound"}

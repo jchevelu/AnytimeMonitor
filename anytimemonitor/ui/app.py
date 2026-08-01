@@ -328,9 +328,11 @@ with st.sidebar:
             "AVCI tightening η (fixed a priori — never tune to the data)",
             ["From planned budget N_planned", "Manual η"],
             index=0,
-            help="η = 1/√(N_planned) sets where the boundary is tightest "
-                 "(t ≈ 1/η²). The anytime guarantee holds for ANY fixed η — "
-                 "η is efficiency, not validity.")
+            help="η = 1/√(N_planned) sets the scale the boundary is tuned "
+                 "to. It is our rule, not Howard's: they place the "
+                 "boundary's optimum at t ≈ 8.21/η² (Proposition 3). The "
+                 "anytime guarantee holds for ANY fixed η — η is "
+                 "efficiency, not validity.")
         if eta_mode == "From planned budget N_planned":
             avci_n_planned = int(st.number_input(
                 "N_planned (planned #items per system)", min_value=1,

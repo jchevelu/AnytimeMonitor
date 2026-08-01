@@ -133,7 +133,7 @@ def build_focus_figure(
         _psi = np.asarray(psi, dtype=float)
         ax_delta.fill_between(ts_delta, np.clip(_da - _psi, 0.0, None),
                               _da + _psi, color="darkorange", alpha=0.18,
-                              lw=0, label="±Ψ_eff (AVCI)")
+                              lw=0, label="±Ψ_t (AVCI)")
         # The "floor" at 0: when the band lifts off this line a white gap
         # opens beneath it ⟺ the CI has excluded 0 ⟺ STOP_SEP. A crisp
         # baseline makes that lift-off obvious.
@@ -175,14 +175,19 @@ def build_focus_figure(
                       label="+items → STOP_EQUIV")
         ax_nmore.plot(ts_nm, nm_main, color="#8e44ad", lw=2.2,
                       label="+items (headline)")
-        # Plot sentinels as red markers below 0
+        # Plot sentinels as red markers below 0. Label the FIRST OCCURRENCE
+        # of each code, not the first frame: a sentinel that only appears
+        # mid-stream would otherwise sit on the axis with nothing naming it.
+        _seen: set[int] = set()
         for tt, vv in zip(ts_nm, nm):
-            if not np.isnan(vv) and vv == -1:
-                ax_nmore.plot(tt, -1, "rv", ms=5, label="pool-bound"
-                              if tt == ts_nm[0] else None)
-            elif not np.isnan(vv) and vv == -2:
-                ax_nmore.plot(tt, -2, "rs", ms=5, label="WAIT"
-                              if tt == ts_nm[0] else None)
+            if np.isnan(vv) or vv >= 0:
+                continue
+            code = int(vv)
+            marker, name = {-1: ("rv", "pool-bound"),
+                            -2: ("rs", "WAIT")}.get(code, ("rx", f"{code}"))
+            ax_nmore.plot(tt, code, marker, ms=5,
+                          label=None if code in _seen else name)
+            _seen.add(code)
 
         # Optional +listeners panel: a single headline series (the
         # controller does not split it SEP/EQUIV like +items). Sentinel
@@ -195,13 +200,16 @@ def build_focus_figure(
                        for v in nl]
             ax_lis.plot(ts_nl, nl_main, color="#1b8aa0", lw=2.0,
                         label="+listeners (headline)")
+            _seen_l: set[int] = set()
             for tt, vv in zip(ts_nl, nl):
-                if not np.isnan(vv) and vv == -1:
-                    ax_lis.plot(tt, -1, "rv", ms=5, label="items-bound"
-                                if tt == ts_nl[0] else None)
-                elif not np.isnan(vv) and vv == -2:
-                    ax_lis.plot(tt, -2, "rs", ms=5, label="WAIT"
-                                if tt == ts_nl[0] else None)
+                if np.isnan(vv) or vv >= 0:
+                    continue
+                code = int(vv)
+                marker, name = {-1: ("rv", "items-bound"),
+                                -2: ("rs", "WAIT")}.get(code, ("rx", f"{code}"))
+                ax_lis.plot(tt, code, marker, ms=5,
+                            label=None if code in _seen_l else name)
+                _seen_l.add(code)
 
         title_pair = f"{focus_pair[0]} vs {focus_pair[1]}"
     else:
@@ -220,7 +228,7 @@ def build_focus_figure(
     if actual_stop_t is not None:
         for ax in panels:
             ax.axvline(actual_stop_t, color="green", ls="--", lw=1.2,
-                       alpha=0.75, label="actual STOP")
+                       alpha=0.75, label="realised STOP_SEP")
 
     # Only draw a legend if something labelled was actually plotted —
     # avoids matplotlib's "No artists with labels" warning when the
@@ -237,7 +245,7 @@ def build_focus_figure(
         ax_delta.legend(loc="best", fontsize=9)
 
     ax_nmore.set_title(f"+items needed — {title_pair}")
-    ax_nmore.set_ylabel("n_more_items (-1 pool, -2 WAIT)")
+    ax_nmore.set_ylabel("n_more_items")
     if ax_nmore.get_legend_handles_labels()[0]:
         ax_nmore.legend(loc="best", fontsize=9)
 
